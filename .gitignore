@@ -5,3 +5,6 @@ supabase/.temp
 supabase/.branches
 node_modules
 .claude
+
+.vercel
+.env*
