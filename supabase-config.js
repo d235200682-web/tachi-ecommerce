@@ -2,8 +2,8 @@
 // URL và khóa công khai (anon / publishable) được thiết kế để công khai;
 // quyền của khóa bị giới hạn bởi GRANT + RLS trong cơ sở dữ liệu.
 // TUYỆT ĐỐI không đặt khóa service_role / secret ở đây.
-const SUPABASE_URL = 'https://YOUR-PROJECT-REF.supabase.co';
-const SUPABASE_ANON_KEY = 'YOUR-ANON-OR-PUBLISHABLE-KEY';
+const SUPABASE_URL = 'https://fqjzabxzbqmzcbbazkam.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZxanphYnh6YnFtemNiYmF6a2FtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU5MDE5NTMsImV4cCI6MjExMTQ3Nzk1M30.Ya9lM68kqGX0Q30RcoYtahWq4xxxsw-aVcO71voU2dI';
 
 const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 

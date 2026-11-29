@@ -27,7 +27,7 @@ const fn = (body, method = 'POST') => call(method, '/functions/v1/username-auth'
 const rest = (method, table, opts = {}) => call(method, `/rest/v1/${table}${opts.query || ''}`, opts);
 
 function sql(query) {
-  const r = spawnSync('npx', ['-y', 'supabase@latest', 'db', 'query', '--remote', '--yes', `"${query.replace(/"/g, '\\"')}"`],
+  const r = spawnSync(`npx -y supabase@latest db query --remote --yes "${query.replace(/"/g, '\\"')}"`,
     { cwd: new URL('..', import.meta.url), shell: true, encoding: 'utf8' });
   if (r.status !== 0) throw new Error('db query lỗi: ' + (r.stderr || r.stdout).slice(-300));
   return r.stdout;
