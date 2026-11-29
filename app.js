@@ -25,8 +25,14 @@ function errText(error) {
   if (error.code === '22P02') return 'Dữ liệu không hợp lệ';
   return error.message || 'Lỗi không xác định';
 }
-const CATS = ['Thời trang', 'Điện tử', 'Gia dụng', 'Mỹ phẩm', 'Sách'];
-const EMOJIS = ['👕', '👟', '🎧', '⌚', '📱', '🍳', '🧴', '💄', '📚', '🎒', '🧸', '☕'];
+const CATS = ['Ổ cắm & công tắc', 'Đèn thông minh', 'Điện tử', 'Thời trang', 'Gia dụng', 'Mỹ phẩm', 'Sách'];
+const EMOJIS = ['🔌', '💡', '📷', '🔔', '👕', '👟', '🎧', '⌚', '📱', '🍳', '🧴', '💄', '📚', '🎒', '☕'];
+const PRICE_RANGES = [
+  ['all', 'Tất cả', 0, Infinity], ['u500', 'Dưới 500 nghìn', 0, 500000], ['500-1m', 'Từ 500 nghìn - 1 triệu', 500000, 1000000],
+  ['1-2m', 'Từ 1 - 2 triệu', 1000000, 2000000], ['2-5m', 'Từ 2 - 5 triệu', 2000000, 5000000], ['o5m', 'Trên 5 triệu', 5000000, Infinity],
+];
+const SORTS = [['new', 'Mới nhất'], ['asc', 'Giá thấp - cao'], ['desc', 'Giá cao - thấp'], ['discount', 'Giảm nhiều nhất']];
+const discountPct = p => (p.old_price && p.old_price > p.price) ? Math.round((1 - p.price / p.old_price) * 100) : 0;
 const STATUS_CLASS = { 'Chờ duyệt': 'warn', 'Chờ xử lý': 'warn', 'Đã duyệt': 'info', 'Đang giao': 'info', 'Đang xử lý': 'info', 'Hoàn thành': 'ok', 'Đã xử lý': 'ok', 'Đã huỷ': 'err' };
 const ROLE_LABEL = { customer: 'Khách hàng', seller: 'Người bán', admin: 'Quản trị viên' };
 const pill = s => `<span class="pill ${STATUS_CLASS[s] || 'info'}">${esc(s)}</span>`;
@@ -36,8 +42,9 @@ const HTTP_TEXT = { 200: 'OK', 400: 'Bad Request', 401: 'Unauthorized', 405: 'Me
 const PAGE = document.body.dataset.page || 'buyer';
 const S = {
   q: '', cat: 'Tất cả', sort: 'new', products: [], orders: [], complaints: [], loading: true,
+  brands: [], price: 'all', minP: null, maxP: null, inStock: false, filterOpen: false,
   sellerTab: 'dashboard', adminTab: 'overview', selComplaint: null, lastSync: null,
-  newImg: '👕', justAdded: null, profile: null, accessError: null,
+  newImg: '🔌', justAdded: null, profile: null, accessError: null,
 };
 let cart = store.get('tachi_cart', []);
 const saveCart = () => store.set('tachi_cart', cart);
@@ -118,14 +125,73 @@ async function loadProducts() {
   render();
 }
 function searchProducts(q) { S.q = String(q || '').trim(); render(); }
-function filterCategory(c) { S.cat = c; render(); }
+function filterCategory(i) { S.cat = i < 0 ? 'Tất cả' : CATS[i]; S.brands = []; render(); }
 function sortProducts(v) { S.sort = v; render(); }
+function toggleBrand(i) {
+  const b = brandList()[i][0];
+  S.brands = S.brands.includes(b) ? S.brands.filter(x => x !== b) : [...S.brands, b]; render();
+}
+function setPriceRange(key) { S.price = key; S.minP = S.maxP = null; render(); }
+function applyCustomPrice(f) {
+  const min = Number(f.min.value) || 0, max = Number(f.max.value) || 0;
+  if (max && min > max) return toast('Giá "từ" phải nhỏ hơn giá "đến"', 'err');
+  S.minP = min || null; S.maxP = max || null; S.price = 'custom'; render();
+}
+function toggleInStock() { S.inStock = !S.inStock; render(); }
+function clearFilters() { Object.assign(S, { q: '', cat: 'Tất cả', brands: [], price: 'all', minP: null, maxP: null, inStock: false }); render(); }
+function toggleFilterPanel() { S.filterOpen = !S.filterOpen; render(); }
+function priceOk(p) {
+  if (S.price === 'custom') return (!S.minP || p.price >= S.minP) && (!S.maxP || p.price <= S.maxP);
+  const r = PRICE_RANGES.find(x => x[0] === S.price) || PRICE_RANGES[0];
+  return p.price >= r[2] && p.price < r[3];
+}
+const matchQ = p => !S.q || norm([p.name, p.category, p.brand, p.sku].join(' ')).includes(norm(S.q));
+// Hãng có trong danh mục đang xem (kèm số lượng), sắp theo tên
+function brandList() {
+  const m = new Map();
+  S.products.filter(p => p.brand && (S.cat === 'Tất cả' || p.category === S.cat) && matchQ(p))
+    .forEach(p => m.set(p.brand, (m.get(p.brand) || 0) + 1));
+  return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'vi'));
+}
 const imgHtml = p => { const u = p.image_url || '🛍️'; return /^https:\/\//.test(u) ? `<img src="${esc(u)}" alt="" loading="lazy">` : `<span class="emoji">${esc(u)}</span>`; };
 const isNew = p => Date.now() - new Date(p.created_at) < 30 * 60000;
 function visibleProducts() {
-  const list = S.products.filter(p => (S.cat === 'Tất cả' || p.category === S.cat) && (!S.q || norm(p.name + ' ' + p.category).includes(norm(S.q))));
-  const sorters = { new: byNewest, asc: (a, b) => a.price - b.price, desc: (a, b) => b.price - a.price, name: (a, b) => a.name.localeCompare(b.name, 'vi') };
+  const list = S.products.filter(p => (S.cat === 'Tất cả' || p.category === S.cat) && matchQ(p)
+    && (!S.brands.length || S.brands.includes(p.brand)) && priceOk(p) && (!S.inStock || p.stock > 0));
+  const sorters = { new: byNewest, asc: (a, b) => a.price - b.price, desc: (a, b) => b.price - a.price, discount: (a, b) => discountPct(b) - discountPct(a) };
   return list.sort(sorters[S.sort] || byNewest);
+}
+function filtersPanel() {
+  const catCount = c => S.products.filter(p => (c === null || p.category === c) && matchQ(p)).length;
+  const brands = brandList();
+  const priceLabel = S.price === 'custom' ? `${fmt(S.minP || 0)} ~ ${S.maxP ? fmt(S.maxP) : '…'}` : '';
+  return `${S.filterOpen ? '<div class="fbackdrop" onclick="toggleFilterPanel()"></div>' : ''}<aside class="filters card ${S.filterOpen ? 'open' : ''}">
+    <div class="row between"><b>☰ Bộ lọc tìm kiếm</b><button class="x only-mobile" onclick="toggleFilterPanel()" aria-label="Đóng">✕</button></div>
+    <div class="fgroup"><div class="fh">Danh mục</div>
+      <a class="fcat ${S.cat === 'Tất cả' ? 'on' : ''}" onclick="filterCategory(-1)">Tất cả sản phẩm <span>(${catCount(null)})</span></a>
+      ${CATS.map((c, i) => `<a class="fcat ${S.cat === c ? 'on' : ''}" onclick="filterCategory(${i})">${esc(c)} <span>(${catCount(c)})</span></a>`).join('')}</div>
+    <div class="fgroup"><div class="fh">Hãng sản xuất</div>
+      ${brands.length ? `<div class="brands">${brands.map(([b, n], i) => `<label class="bchip ${S.brands.includes(b) ? 'on' : ''}"><input type="checkbox" ${S.brands.includes(b) ? 'checked' : ''} onchange="toggleBrand(${i})">${esc(b)} <small>(${n})</small></label>`).join('')}</div>` : '<small class="muted">Không có hãng nào</small>'}</div>
+    <div class="fgroup"><div class="fh">Mức giá</div>
+      ${PRICE_RANGES.map(([k, l]) => `<label class="radio"><input type="radio" name="pr" ${S.price === k ? 'checked' : ''} onchange="setPriceRange('${k}')"> ${l}</label>`).join('')}
+      <small class="muted" style="display:block;margin:10px 0 6px">Hoặc nhập khoảng giá phù hợp với bạn:</small>
+      <form class="prange" onsubmit="event.preventDefault();applyCustomPrice(this)">
+        <input class="inp" name="min" type="number" min="0" step="any" placeholder="Từ (đ)" value="${S.minP || ''}" aria-label="Giá từ">
+        <span>~</span>
+        <input class="inp" name="max" type="number" min="0" step="any" placeholder="Đến (đ)" value="${S.maxP || ''}" aria-label="Giá đến">
+        <button class="btn btn-primary sm block">Áp dụng</button>
+      </form>${priceLabel ? `<small class="muted">Đang lọc: ${priceLabel}</small>` : ''}</div>
+  </aside>`;
+}
+function activeFilterChips() {
+  const chips = [];
+  if (S.q) chips.push([`Từ khoá: “${S.q}”`, "searchProducts('')"]);
+  if (S.cat !== 'Tất cả') chips.push([S.cat, 'filterCategory(-1)']);
+  S.brands.forEach(b => chips.push([b, `S.brands=S.brands.filter(x=>x!==${esc(JSON.stringify(b))});render()`]));
+  if (S.price !== 'all') chips.push([S.price === 'custom' ? `${fmt(S.minP || 0)} ~ ${S.maxP ? fmt(S.maxP) : '…'}` : PRICE_RANGES.find(r => r[0] === S.price)[1], "setPriceRange('all')"]);
+  if (S.inStock) chips.push(['Sẵn hàng', 'toggleInStock()']);
+  if (!chips.length) return '';
+  return `<div class="fchips">${chips.map(([l, a]) => `<button class="fchip" onclick="${a}">${esc(l)} ✕</button>`).join('')}<a class="clear" onclick="clearFilters()">Xoá tất cả</a></div>`;
 }
 function buyerView() {
   const cartN = cart.reduce((a, c) => a + c.qty, 0), list = visibleProducts();
@@ -148,41 +214,55 @@ function buyerView() {
         <div class="perk alt"><b>🎁 Ưu đãi thành viên</b><small class="muted">Đăng ký nhanh bằng tên tài khoản</small></div>
       </div>
     </section>
-    <section class="card" id="plist">
-      <div class="row between wrapline"><h2 style="font-size:18px">Sản phẩm trên sàn <small class="muted" style="font-weight:500">· ${list.length}/${S.products.length}</small></h2>
-        <div class="row gap"><select class="inp" style="width:auto" onchange="sortProducts(this.value)" aria-label="Sắp xếp">
-          ${[['new', 'Mới nhất'], ['asc', 'Giá tăng dần'], ['desc', 'Giá giảm dần'], ['name', 'Tên A–Z']].map(([v, l]) => `<option value="${v}" ${S.sort === v ? 'selected' : ''}>${l}</option>`).join('')}
-        </select><button class="btn btn-ghost sm" onclick="loadProducts()">↻ Tải lại</button></div></div>
-      <div class="chips">${['Tất cả', ...CATS].map(c => `<button class="chip ${S.cat === c ? 'on' : ''}" onclick="filterCategory('${c}')">${c}</button>`).join('')}</div>
-      ${S.q ? `<div class="banner info" style="margin-bottom:12px">Kết quả tìm kiếm cho “${esc(S.q)}” · <a style="font-weight:700" onclick="searchProducts('')">Xoá tìm kiếm</a></div>` : ''}
-      ${S.loading && !S.products.length ? '<div class="empty">Đang tải dữ liệu từ Supabase…</div>'
-        : list.length ? `<div class="pgrid">${list.map(pcard).join('')}</div>`
-        : `<div class="empty">${S.products.length ? 'Không tìm thấy sản phẩm phù hợp.' : 'Chưa có sản phẩm nào. Người bán hãy đăng sản phẩm đầu tiên ở Kênh người bán.'}</div>`}
-    </section>
+    <nav class="crumbs" id="plist"><a onclick="clearFilters()">Trang chủ</a> / <span>${S.cat === 'Tất cả' ? 'Tất cả sản phẩm' : esc(S.cat)}</span></nav>
+    <h1 class="list-title">${S.cat === 'Tất cả' ? 'Tất cả sản phẩm' : esc(S.cat)}</h1>
+    <div class="listing">
+      ${filtersPanel()}
+      <section class="card list-main">
+        <div class="sortbar">
+          <button class="btn btn-ghost sm only-mobile" onclick="toggleFilterPanel()">☰ Bộ lọc</button>
+          <span>Tìm thấy <b>${list.length}</b> kết quả</span>
+          <label class="toggle"><input type="checkbox" ${S.inStock ? 'checked' : ''} onchange="toggleInStock()"><span class="tg"></span> Sẵn hàng</label>
+          <div class="sorts">${SORTS.map(([v, l]) => `<button class="sortbtn ${S.sort === v ? 'on' : ''}" onclick="sortProducts('${v}')">${v === 'asc' ? '↑ ' : v === 'desc' ? '↓ ' : ''}${l}</button>`).join('')}
+            <button class="sortbtn" onclick="loadProducts()" title="Tải lại từ Supabase">↻</button></div>
+        </div>
+        ${activeFilterChips()}
+        ${S.loading && !S.products.length ? '<div class="empty">Đang tải dữ liệu từ Supabase…</div>'
+          : list.length ? `<div class="pgrid">${list.map(pcard).join('')}</div>`
+          : `<div class="empty">${S.products.length ? 'Không tìm thấy sản phẩm phù hợp. <a style="font-weight:700;color:var(--brand)" onclick="clearFilters()">Xoá bộ lọc</a>' : 'Chưa có sản phẩm nào. Người bán hãy đăng sản phẩm đầu tiên ở Kênh người bán.'}</div>`}
+      </section>
+    </div>
   </main>
   <button class="fab" onclick="openSupport()">💬 Gửi khiếu nại</button>`;
 }
 function pcard(p) {
-  const soldOut = p.stock <= 0;
-  return `<div class="pcard" onclick="openProduct('${p.id}')">
-    <div class="pimg">${imgHtml(p)}<span class="tag pill ${soldOut ? 'err' : isNew(p) ? 'warn' : 'brand'}">${soldOut ? 'Hết hàng' : isNew(p) ? 'Mới đăng' : 'Cloud'}</span></div>
-    <div class="pbody"><div class="pname">${esc(p.name)}</div><div class="price">${fmt(p.price)}</div>
-      <div class="row between"><small class="muted">${esc(p.category)} · còn ${p.stock}</small>
-      ${p.id ? `<button class="btn btn-primary sm" ${soldOut ? 'disabled' : ''} onclick="event.stopPropagation();addToCart('${p.id}')">+ Giỏ</button>` : ''}</div></div></div>`;
+  const soldOut = p.stock <= 0, pct = discountPct(p);
+  return `<div class="pcard" ${p.id ? `onclick="openProduct('${p.id}')"` : ''}>
+    <div class="pimg">${imgHtml(p)}${pct ? `<span class="disc">-${pct}%</span>` : ''}${soldOut ? '<span class="tag pill err">Hết hàng</span>' : isNew(p) ? '<span class="tag pill warn">Mới</span>' : ''}</div>
+    <div class="pbody"><div class="pname" title="${esc(p.name)}">${esc(p.name)}</div>
+      <div class="pricerow"><span class="price">${fmt(p.price)}</span>${p.sku ? `<span class="sku">Mã: ${esc(p.sku)}</span>` : ''}</div>
+      <div class="oldrow">${pct ? `<s class="old">${fmt(p.old_price)}</s><span class="pct">-${pct}%</span>` : `<small class="muted">${esc(p.brand || p.category)}</small>`}</div>
+      <div class="stockrow ${soldOut ? 'out' : ''}">${soldOut ? '✕ Tạm hết hàng' : `✓ Sẵn hàng · còn ${p.stock}`}</div>
+      ${p.id ? `<button class="btn-order" ${soldOut ? 'disabled' : ''} onclick="event.stopPropagation();orderNow('${p.id}')">🛒 Đặt hàng</button>` : '<button class="btn-order" type="button">🛒 Đặt hàng</button>'}</div></div>`;
 }
+function orderNow(id) { if (addToCart(id) !== false) openCart(); }
 function openProduct(id) {
   const p = S.products.find(x => x.id === id); if (!p) return;
+  const pct = discountPct(p);
   openModal(`${mh('Chi tiết sản phẩm')}
-    <div class="pimg" style="border-radius:12px;height:200px">${imgHtml(p)}</div>
-    <h3 style="margin-top:14px">${esc(p.name)}</h3><div class="price" style="font-size:22px">${fmt(p.price)}</div>
-    <p class="muted">Danh mục: ${esc(p.category)} · Tồn kho: ${p.stock} · Đăng lúc ${timeStr(p.created_at)}</p>
-    <button class="btn btn-primary block" ${p.stock <= 0 ? 'disabled' : ''} onclick="addToCart('${p.id}');closeModal()">Thêm vào giỏ hàng</button>`);
+    <div class="pimg" style="border-radius:12px;height:200px">${imgHtml(p)}${pct ? `<span class="disc">-${pct}%</span>` : ''}</div>
+    <h3 style="margin-top:14px">${esc(p.name)}</h3>
+    <div class="pricerow" style="margin:6px 0"><span class="price" style="font-size:22px">${fmt(p.price)}</span>${pct ? `<s class="old">${fmt(p.old_price)}</s><span class="pct">-${pct}%</span>` : ''}</div>
+    <div class="kv" style="margin:10px 0"><div><small>Hãng</small><b>${esc(p.brand || '—')}</b></div><div><small>Mã sản phẩm</small><b class="mono">${esc(p.sku || '—')}</b></div>
+      <div><small>Danh mục</small><b>${esc(p.category)}</b></div><div><small>Tồn kho</small><b>${p.stock > 0 ? p.stock : 'Hết hàng'}</b></div></div>
+    <div class="row gap"><button class="btn btn-ghost" style="flex:1" ${p.stock <= 0 ? 'disabled' : ''} onclick="addToCart('${p.id}');closeModal()">+ Thêm vào giỏ</button>
+      <button class="btn btn-primary" style="flex:1" ${p.stock <= 0 ? 'disabled' : ''} onclick="orderNow('${p.id}')">🛒 Đặt hàng ngay</button></div>`);
 }
 function updateCartCount() { const c = $('#cartcnt'); if (c) c.textContent = cart.reduce((a, c) => a + c.qty, 0); }
 function addToCart(id) {
   const p = S.products.find(x => x.id === id); if (!p) return;
   const it = cart.find(c => c.id === id), q = (it ? it.qty : 0) + 1;
-  if (q > p.stock) return toast('Vượt quá số lượng tồn kho', 'err');
+  if (q > p.stock) { toast('Vượt quá số lượng tồn kho', 'err'); return false; }
   if (it) it.qty = q; else cart.push({ id: p.id, name: p.name, price: p.price, qty: 1, image_url: p.image_url });
   saveCart(); updateCartCount(); toast('Đã thêm “' + p.name + '” vào giỏ');
 }
@@ -279,8 +359,8 @@ function sellerDashboard() {
 }
 function productTable(list) {
   if (!list.length) return '<div class="empty">Chưa có sản phẩm.</div>';
-  return `<div class="tbl-wrap"><table class="tbl"><tr><th></th><th>Tên sản phẩm</th><th>Danh mục</th><th>Giá</th><th>Tồn kho</th><th>Đăng lúc</th></tr>
-    ${list.map(p => `<tr class="${S.justAdded === p.id ? 'hl' : ''}"><td style="font-size:22px">${/^https:/.test(p.image_url) ? '🖼️' : esc(p.image_url)}</td><td>${esc(p.name)}</td><td>${esc(p.category)}</td><td>${fmt(p.price)}</td><td>${p.stock}</td><td>${timeStr(p.created_at)}</td></tr>`).join('')}</table></div>`;
+  return `<div class="tbl-wrap"><table class="tbl"><tr><th></th><th>Tên sản phẩm</th><th>Mã SP</th><th>Hãng</th><th>Danh mục</th><th>Giá bán</th><th>Giá gốc</th><th>Tồn kho</th><th>Đăng lúc</th></tr>
+    ${list.map(p => `<tr class="${S.justAdded === p.id ? 'hl' : ''}"><td style="font-size:22px">${/^https:/.test(p.image_url) ? '🖼️' : esc(p.image_url)}</td><td>${esc(p.name)}</td><td class="mono">${esc(p.sku || '—')}</td><td>${esc(p.brand || '—')}</td><td>${esc(p.category)}</td><td>${fmt(p.price)}</td><td>${p.old_price ? `<s class="muted">${fmt(p.old_price)}</s> <span class="pct">-${discountPct(p)}%</span>` : '—'}</td><td>${p.stock > 0 ? p.stock : '<span class="pill err">Hết</span>'}</td><td>${timeStr(p.created_at)}</td></tr>`).join('')}</table></div>`;
 }
 function sellerProducts() { return `<div class="sec-title"><h2>Tất cả sản phẩm</h2><button class="btn btn-ghost sm" onclick="loadSeller()">↻ Làm mới</button></div>${productTable(S.products)}`; }
 function sellerOrders() { return `<div class="sec-title"><h2>Đơn hàng</h2><button class="btn btn-ghost sm" onclick="loadSeller()">↻ Làm mới</button></div>${orderTable(S.orders, false)}`; }
@@ -297,10 +377,13 @@ function sellerAdd() {
     <form class="card" id="addform" onsubmit="event.preventDefault();publishProduct(this)" oninput="previewProduct(this)">
       <label class="f">Tên sản phẩm</label><input class="inp" name="name" required maxlength="120" placeholder="vd: Ba lô chống nước TaChi">
       <div class="form-grid">
-        <div><label class="f">Giá bán (đ)</label><input class="inp" name="price" type="number" min="1000" step="1000" required placeholder="250000"></div>
+        <div><label class="f">Giá bán (đ)</label><input class="inp" name="price" type="number" min="1000" step="1000" required placeholder="329000"></div>
+        <div><label class="f">Giá gốc (đ) · để trống nếu không giảm giá</label><input class="inp" name="old_price" type="number" min="1000" step="1000" placeholder="499000"></div>
+        <div><label class="f">Mã sản phẩm</label><input class="inp" name="sku" maxlength="20" pattern="[A-Za-z0-9\\-]{3,20}" title="3–20 ký tự chữ, số hoặc dấu gạch ngang" placeholder="OC-SC10610" style="text-transform:uppercase"></div>
+        <div><label class="f">Hãng sản xuất</label><input class="inp" name="brand" maxlength="60" placeholder="LDNIO" list="brandlist"><datalist id="brandlist">${[...new Set(S.products.map(p => p.brand).filter(Boolean))].map(b => `<option value="${esc(b)}">`).join('')}</datalist></div>
         <div><label class="f">Tồn kho</label><input class="inp" name="stock" type="number" min="0" step="1" required value="10"></div>
+        <div><label class="f">Danh mục</label><select class="inp" name="category">${CATS.map(c => `<option>${esc(c)}</option>`).join('')}</select></div>
       </div>
-      <label class="f">Danh mục</label><select class="inp" name="category">${CATS.map(c => `<option>${c}</option>`).join('')}</select>
       <label class="f">Ảnh sản phẩm (biểu tượng hoặc đường dẫn ảnh https://)</label>
       <div class="emoji-pick">${EMOJIS.map(e => `<button type="button" class="${S.newImg === e ? 'on' : ''}" onclick="pickImg('${e}')">${e}</button>`).join('')}</div>
       <input class="inp" name="image_url" style="margin-top:8px" maxlength="500" placeholder="hoặc dán URL ảnh https://…">
@@ -312,13 +395,19 @@ function sellerAdd() {
 function pickImg(e) { S.newImg = e; document.querySelectorAll('.emoji-pick button').forEach(b => b.classList.toggle('on', b.textContent === e)); const f = $('#addform'); if (f) previewProduct(f); }
 function formProduct(f) {
   const url = f.image_url.value.trim();
-  return { name: f.name.value.trim() || 'Tên sản phẩm', price: Number(f.price.value) || 0, category: f.category.value, stock: Number(f.stock.value) || 0, image_url: /^https:\/\//.test(url) ? url : S.newImg };
+  return {
+    name: f.name.value.trim() || 'Tên sản phẩm', price: Number(f.price.value) || 0, old_price: Number(f.old_price.value) || null,
+    sku: f.sku.value.trim().toUpperCase() || null, brand: f.brand.value.trim() || null,
+    category: f.category.value, stock: Number(f.stock.value) || 0, image_url: /^https:\/\//.test(url) ? url : S.newImg,
+  };
 }
 function previewProduct(f) { const p = formProduct(f); p.id = ''; p.created_at = new Date().toISOString(); $('#preview').innerHTML = pcard(p); }
 async function publishProduct(f) {
   const btn = $('#pubbtn'); btn.disabled = true; btn.textContent = 'Đang đẩy lên Supabase…';
   const p = formProduct(f); p.stock = Number(f.stock.value);
+  if (p.old_price && p.old_price <= p.price) { btn.disabled = false; btn.textContent = '☁ Đăng bán lên đám mây'; return toast('Giá gốc phải lớn hơn giá bán', 'err'); }
   const { data, error } = await addProductToCloud(p);
+  if (error && error.code === '23505') { btn.disabled = false; btn.textContent = '☁ Đăng bán lên đám mây'; return toast('Mã sản phẩm đã tồn tại', 'err'); }
   if (error) { btn.disabled = false; btn.textContent = '☁ Đăng bán lên đám mây'; return toast('Đăng bán thất bại: ' + errText(error), 'err'); }
   S.justAdded = data[0].id; await loadSeller(); toast('Đã đăng bán: ' + data[0].name);
 }

@@ -8,7 +8,7 @@ Học phần Điện toán đám mây · CNTT K22C · ICTU
 
 | Tệp | Chức năng |
 |---|---|
-| `index.html` | Người mua: tìm kiếm, danh mục, giỏ hàng, đặt hàng, gửi khiếu nại, đăng ký/đăng nhập |
+| `index.html` | Người mua: trang danh sách có bộ lọc (danh mục, hãng, mức giá, sẵn hàng), sắp xếp, giá gốc và % giảm, giỏ hàng, đặt hàng, khiếu nại, đăng ký/đăng nhập |
 | `seller.html` | Kênh người bán: tổng quan, đăng bán sản phẩm, đơn hàng (vai trò `seller`/`admin`) |
 | `admin.html` | Trung tâm quản trị: duyệt đơn, đồng bộ và xử lý khiếu nại (vai trò `admin`) |
 | `supabase-config.js` | Kết nối Supabase và các hàm truy cập dữ liệu |
@@ -46,7 +46,7 @@ update public.username_accounts set role = 'admin' where username = 'namdang';
 2. Điền `SUPABASE_URL` và khóa **publishable/anon** vào `supabase-config.js` (không bao giờ dùng khóa secret/service_role).
 3. **GitHub:** đẩy mã lên kho `tachi-ecommerce`, nhánh `main`.
 4. **Vercel:** Add New Project → import kho → Framework Preset **Other**, không có lệnh build → Deploy. Từ đó mỗi lần push lên `main` Vercel tự phát hành bản mới.
-5. Dữ liệu mẫu (tuỳ chọn): chạy `supabase/seed.sql` trong SQL Editor.
+5. Dữ liệu mẫu (tuỳ chọn): chạy `supabase/seed.sql` rồi `supabase/seed_smart_home.sql` (nhóm Nhà thông minh: ổ cắm, đèn thông minh; bổ sung hãng, mã SP, giá gốc).
 
 ## Kiểm thử
 

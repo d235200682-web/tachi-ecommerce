@@ -104,11 +104,19 @@ try {
 
   console.log('Luồng nghiệp vụ');
   await T('TC2', 'Admin đăng bán → có trong products, trang chủ (anon) đọc được', async () => {
-    const r = await rest('POST', 'products', { headers: userHeaders(tok1), body: { name: `[KIỂM THỬ] Ba lô ${tag}`, price: 123000, category: 'Thời trang', stock: 5, image_url: '🎒' }, prefer: 'return=representation' });
+    const r = await rest('POST', 'products', { headers: userHeaders(tok1), body: { name: `[KIỂM THỬ] Ba lô ${tag}`, price: 123000, old_price: 150000, sku: `KT-${tag.toUpperCase()}`, brand: 'Kiểm thử', category: 'Thời trang', stock: 5, image_url: '🎒' }, prefer: 'return=representation' });
     expect(r.status === 201, `${r.status} ${JSON.stringify(r.body).slice(0, 150)}`);
     productId = r.body[0].id;
     const list = await rest('GET', 'products', { headers: anonHeaders, query: '?select=id&order=created_at.desc&limit=1' });
     expect(list.status === 200 && list.body[0].id === productId, 'sản phẩm mới không đứng đầu'); return '201 → GET thấy sản phẩm mới đầu tiên';
+  });
+  await T('TC2.1', 'Ràng buộc trang danh sách: giá gốc > giá bán, mã SP đúng định dạng và không trùng', async () => {
+    const base = { name: '[KIỂM THỬ] x', price: 100000, category: 'Khác', stock: 1 };
+    const a = await rest('POST', 'products', { headers: userHeaders(tok1), body: { ...base, old_price: 90000 }, prefer: 'return=minimal' });
+    const b = await rest('POST', 'products', { headers: userHeaders(tok1), body: { ...base, sku: 'sai mã!' }, prefer: 'return=minimal' });
+    const c = await rest('POST', 'products', { headers: userHeaders(tok1), body: { ...base, sku: `KT-${tag.toUpperCase()}` }, prefer: 'return=minimal' });
+    expect(a.body?.code === '23514' && b.body?.code === '23514' && c.body?.code === '23505', `${a.body?.code}/${b.body?.code}/${c.body?.code}`);
+    return 'giá gốc thấp 23514 · mã sai 23514 · mã trùng 23505';
   });
   await T('TC3', 'Khách đặt hàng → máy chủ tính lại giá, tổng tiền, trừ tồn kho', async () => {
     const r = await rest('POST', 'orders', { headers: anonHeaders, prefer: 'return=minimal', body: { id: orderId, customer_name: 'Người kiểm thử', phone: '0987654321', address: 'ICTU, Thái Nguyên', items: [{ product_id: productId, name: 'giá giả', price: 1, qty: 2 }], total_amount: 2 } });
