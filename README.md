@@ -2,6 +2,10 @@
 
 Học phần Điện toán đám mây · CNTT K22C · ICTU
 
+- Trang web: https://tachi-ecommerce.vercel.app (`/seller.html`, `/admin.html`)
+- Supabase: dự án `fqjzabxzbqmzcbbazkam` · Edge Function `username-auth`
+- Mỗi lần push lên `main`, Vercel tự phát hành bản mới (đo được ~13 giây)
+
 | Tệp | Chức năng |
 |---|---|
 | `index.html` | Người mua: tìm kiếm, danh mục, giỏ hàng, đặt hàng, gửi khiếu nại, đăng ký/đăng nhập |
