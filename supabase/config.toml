@@ -1,0 +1,7 @@
+# Chỉ phần cấu hình cần cho triển khai lên Supabase Cloud.
+project_id = "tachi-ecommerce"
+
+[functions.username-auth]
+# Đây là điểm đăng nhập công khai: người dùng chưa có JWT khi gọi hàm,
+# nên tắt kiểm tra JWT ở cổng API. Hàm tự kiểm tra dữ liệu vào.
+verify_jwt = false
